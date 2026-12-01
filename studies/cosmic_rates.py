@@ -28,7 +28,7 @@ from xerich import cli, cosmic, muons, provenance, sim  # noqa: E402
 from xerich.analysis import pad_hits  # noqa: E402
 from xerich.cherenkov import response  # noqa: E402
 from xerich.cherenkov import beta as beta_of  # noqa: E402
-from xerich.constants import AEROGEL_N_AIR, M_MU, MIRROR_D, MIRROR_R, MIRROR_SHORT_F, MUON_THMAX, P_REF  # noqa: E402
+from xerich.constants import AEROGEL_N_AIR, M_MU, MIRROR_D, MIRROR_R, MIRROR_SHORT_F, MUON_THMAX, P_REF, WINDOW_N, WINDOW_T  # noqa: E402
 from xerich.layout import Aerogel, Mirror, Phase1Layout, Sensor, Window  # noqa: E402
 from xerich.media import N_AIR, Rayleigh, aerogel_index, aerogel_index_air, aerogel_medium, air, fused_silica, n_xe, xenon  # noqa: E402
 
@@ -41,7 +41,7 @@ TOP_HALF = 25.0              # top counter: 5 x 5 cm at the SiPM plane (configur
 BOT_HALF = {'mirror': 40.0, 'prox': 25.0}        # bottom counter: 8 x 8 cm at the mirror vertex plane; 5 x 5 cm at the SiPM plane
 GAPS = (30.0, 50.0, 70.0)
 NPHOT = cli.NPHOT_DEFAULT     # default sampled tile photons per muon (--nphot)
-NPHOT_WINDOW = 720           # sampled photons per muon in the pressure window (--nphot-window)
+NPHOT_WINDOW = 720           # sampled photons per muon in the pressure window and in the epoxy (--nphot-window)
 REFL_STREAM = 1              # last seed word of the board-reflection generator of a task
 CHUNK = 2000                 # muons traced together in work_mirror at most (the random streams depend on the chunk)
 CHUNK_PHOTONS = 3000000      # photons traced together at most: fewer muons per chunk at large --nphot (memory)
@@ -50,6 +50,7 @@ PWINDOW_GAP = 1.0            # pressure window (--pwindow-t): gap tile -> window
 PWINDOW_HALF = 40.0          # its half side [mm]
 PWINDOW_LAM = 400.0          # wavelength of its index in the refocusing shift t (1 - 1/n) of the SiPM [nm]
 PWINDOW_GROUPS = ('c1', 'c5')   # run groups with a window model (the f = 203 mm mirror; tile, if any, below the window)
+EPOXY = Window(WINDOW_N, WINDOW_T)   # SiPM epoxy window of the runs emitting epoxy light
 _G = {}
 
 
@@ -68,8 +69,10 @@ def tile_n(P, variant):
             'pore-air': float(aerogel_index_air(ng))}[variant]
 
 
-def runs(scale, window=False):
-    """List of run definitions (dicts); window: add the configuration-5 runs of the muon's light in the pressure window (origin 'window', the muons of the gas-ring runs)."""
+def runs(scale, window=False, epoxy=False):
+    """List of run definitions (dicts); window: add the configuration-5 runs of the muon's light in the pressure window and in
+    the SiPM epoxy (origins 'window' and 'epoxy', the muons of the gas-ring runs); epoxy: the same runs with the epoxy light
+    only."""
     R = []
 
     def add(**kw):
@@ -85,9 +88,9 @@ def runs(scale, window=False):
             rayleigh=True, origins=('gas',), zmax=20.0, n_mu=100000, key='c15')
         add(name='c5_%s_plain_geo' % gas_label(P), group='c5', mirror=(MIRROR_R, MIRROR_D), sensor=SIPM_HALF, P=P, tile=True,
             origins=('gas',), zmax=20.0, n_mu=100000, key='c15')
-        if window:
+        if window or epoxy:
             add(name='c5_%s_plain_win' % gas_label(P), group='c5', mirror=(MIRROR_R, MIRROR_D), sensor=SIPM_HALF, P=P, tile=True,
-                origins=('window',), zmax=20.0, n_mu=100000, key='c15')
+                origins=('window', 'epoxy') if window else ('epoxy',), zmax=20.0, n_mu=100000, key='c15')
         if P in (1.0, 2.0, 3.0):
             for v in VARIANTS[1:]:
                 add(name='c5_%s_%s' % (gas_label(P), v), group='c5', mirror=(MIRROR_R, MIRROR_D), sensor=SIPM_HALF, P=P, tile=True,
@@ -123,9 +126,9 @@ def layout_of(run):
     gas = air() if run['P'] == 0 else xenon(run['P'])
     model = inp['sensor_model'] if run['sensor'] == SIPM_HALF else 'square'   # the board replaces the 2" SiPM only
     mirror = Mirror(*run['mirror'], reflectivity=inp['mirror_r'])
-    win = _G.get('window'); kw = {}
+    win = _G.get('window'); kw = {'epoxy': EPOXY} if 'epoxy' in run.get('origins', ()) else {}
     if win is not None:   # tile, PWINDOW_GAP of gas, window, PWINDOW_GAP of air, SiPM moved to the paraxial focus through the window
-        kw = dict(window=win, gap=2*PWINDOW_GAP+win.thickness,
+        kw.update(window=win, gap=2*PWINDOW_GAP+win.thickness,
                   z_sensor_=mirror.f+win.thickness*(1-1/float(win.medium.n(PWINDOW_LAM))))
     return Phase1Layout(mirror, Sensor(run['sensor'], model=model), gas, tile,
                         tile_medium=tile_medium, tile_scatter=Rayleigh() if run['rayleigh'] else None, **kw)
@@ -144,9 +147,15 @@ def board_reflection_used(run):
     return _G.get('window') is None and (run['group'] == 'c1' or (run['group'] == 'c5' and run['rayleigh']))
 
 
+def n_per():
+    """Sampled photons per muon and origin."""
+    nwin = _G.get('nwin', NPHOT_WINDOW)
+    return {'gas': _G['ngas'], 'tile': _G['ntile'], 'window': nwin, 'epoxy': nwin}
+
+
 def chunk_of(run):
     """Muons traced together in work_mirror: CHUNK, fewer when they would carry more than CHUNK_PHOTONS photons."""
-    per_muon = sum({'gas': _G['ngas'], 'tile': _G['ntile'], 'window': _G.get('nwin', NPHOT_WINDOW)}[o] for o in run['origins'])
+    per_muon = sum(n_per()[o] for o in run['origins'])
     return min(CHUNK, max(1, _G.get('chunk_photons', CHUNK_PHOTONS)//per_muon))
 
 
@@ -159,19 +168,23 @@ def work_mirror(run, rng, n, refl_rng=None):
     out = dict(c=-u[:, 2], phi=np.arctan2(u[:, 1], u[:, 0]), x0=p0[:, 0], y0=p0[:, 1], p=p,
                top=(np.abs(p0[:, 0]) < TOP_HALF)&(np.abs(p0[:, 1]) < TOP_HALF),
                bot=(np.abs(bot[:, 0]) < BOT_HALF['mirror'])&(np.abs(bot[:, 1]) < BOT_HALF['mirror']))
+    tel = out['top']&out['bot']
     for tag, b in (('b1', np.ones(n)), ('br', beta_of(p, M_MU))):
         board = lay.sensor.board is not None
         refl = (_G['inputs']['board_r_spec'], _G['inputs']['board_r_diff']) if board_reflection_used(run) else (0.0, 0.0)
         rkeys = cosmic.REFL_KEYS if board and max(refl) > 0 else ()
+        maps = board and tag == 'br' and _G.get('pad_maps', False)
         acc = {k: [] for k in ('emit_ft', 'emit_qe', 'det_ft', 'det_qe', 'det_qe_clean', 'out_ft', 'mirror_ft', 'arc', 'arc_half')
-               + ((*cosmic.BOARD_KEYS, 'pads_pge') if board else ()) + rkeys}
+               + ((*cosmic.BOARD_KEYS, 'pads_pge') if board else ()) + rkeys + (cosmic.PAD_MAP_KEYS if maps else ())}
         for i0 in range(0, n, chunk):
             sl = slice(i0, i0+chunk)
-            r = cosmic.trace_batch(lay, rng, pt[sl], u[sl], b[sl], {'gas': _G['ngas'], 'tile': _G['ntile'], 'window': _G.get('nwin', NPHOT_WINDOW)}, run['origins'],
-                                   response=response(_G['inputs']['response']), refl=refl, refl_rng=refl_rng)
+            r = cosmic.trace_batch(lay, rng, pt[sl], u[sl], b[sl], n_per(), run['origins'],
+                                   response=response(_G['inputs']['response']), refl=refl, refl_rng=refl_rng, pad_maps=maps)
             for k in acc:
-                acc[k].append(r[k])
+                acc[k].append(r[k][tel[sl]] if k in cosmic.PAD_MAP_KEYS else r[k])   # pad maps: telescope muons only
         r = {k: np.concatenate(v) for k, v in acc.items()}
+        if maps:
+            out.update(br_padmu_idx=np.flatnonzero(tel).astype(np.int32), br_mupad=r['mupad'].astype(np.int16))
         for org in run['origins']:
             o = cosmic.ORIGINS.index(org); fm, fs, fd = cosmic.fractions(r, org)
             out.update({'%s_%s_%s' % (tag, org, k): v for k, v in
@@ -179,6 +192,8 @@ def work_mirror(run, rng, n, refl_rng=None):
                          ('det_qe_clean', r['det_qe_clean'][:, o]), ('emit_qe', r['emit_qe'][:, o]))})
             if board:
                 out.update({'%s_%s_%s' % (tag, org, k): r[k][:, o] for k in (*cosmic.BOARD_KEYS, 'pads_pge', *rkeys)})
+            if maps:
+                out.update({'br_%s_padmu%s' % (org, x): r['pad_mu'+x][:, o].astype(np.float32) for x in ('', '_scat')})
     return out
 
 
@@ -282,11 +297,17 @@ def main():
     p.add_argument('--groups', nargs='*', default=None, help='run groups (c1 c5 c23 s61 c4: configurations 1, 5, 2-3, the larger layouts, 4; default all)')
     p.add_argument('--chunk-photons', type=int, default=CHUNK_PHOTONS,
                    help='photons traced together at most (worker memory; the random streams depend on it); default %(default)d')
-    p.add_argument('--nphot-window', type=int, default=NPHOT_WINDOW, help='sampled photons per muon in the pressure window; default %(default)d')
+    p.add_argument('--nphot-window', type=int, default=NPHOT_WINDOW,
+                   help='sampled photons per muon in the pressure window and, separately, in the epoxy; default %(default)d')
     p.add_argument('--only', default=None, help='regular expression searched in the run names: run only the matching runs (of --groups, if given)')
     p.add_argument('--pwindow-t', type=float, default=0.0,
                    help='fused-silica pressure window of this thickness [mm] between tile and SiPM, %g mm to each, SiPM '
                         'refocused; only with --groups within %s; default 0 (none)' % (PWINDOW_GAP, ' '.join(PWINDOW_GROUPS)))
+    p.add_argument('--epoxy-light', action='store_true',
+                   help="add the runs of the muon's own light in the SiPM epoxy without a pressure window (implied by --pwindow-t); "
+                        'only with --groups within %s' % ' '.join(PWINDOW_GROUPS))
+    p.add_argument('--pad-maps', action='store_true',
+                   help='store the expected photons per pad of the telescope muons (board sensor, real beta, per origin; 1 kB per muon, origin and map)')
     p.add_argument('--spectrum', choices=muons.SPECTRUM_MODELS, default=muons.SPECTRUM_DEFAULT,
                    help='parametrisation the momenta are drawn from (default %(default)s)')
     cli.detector_inputs(p)
@@ -294,14 +315,17 @@ def main():
     args.nphot = nphot_of(args)
     if not args.pwindow_t >= 0 or (args.pwindow_t > 0 and not (args.groups and set(args.groups) <= set(PWINDOW_GROUPS))):
         p.error('--pwindow-t must be >= 0, and > 0 only with --groups within %s' % ' '.join(PWINDOW_GROUPS))
-    allr = runs(args.nmu_scale, args.pwindow_t > 0)
+    if args.epoxy_light and not (args.groups and set(args.groups) <= set(PWINDOW_GROUPS)):
+        p.error('--epoxy-light only with --groups within %s' % ' '.join(PWINDOW_GROUPS))
+    allr = runs(args.nmu_scale, args.pwindow_t > 0, args.epoxy_light)
     sel = [i for i, r in enumerate(allr) if (args.groups is None or r['group'] in args.groups) and (args.only is None or re.search(args.only, r['name']))]
     if not sel:
         p.error('no run matches --groups / --only')
     if args.pwindow_t > 0:
         _G['window'] = Window(thickness=args.pwindow_t, gap=PWINDOW_GAP, half=PWINDOW_HALF, glass=fused_silica(), outer=air())
     _G.update(runs=allr, seed=args.seed, nseed=args.nseed, ngas=int(round(0.4*args.nphot)), ntile=args.nphot,
-              spec=muons.MuonSpectrum(args.spectrum), inputs=cli.inputs(args), chunk_photons=args.chunk_photons, nwin=args.nphot_window)
+              spec=muons.MuonSpectrum(args.spectrum), inputs=cli.inputs(args), chunk_photons=args.chunk_photons, nwin=args.nphot_window,
+              pad_maps=args.pad_maps)
     tasks = sorted([(ri, si) for ri in sel for si in range(args.nseed)], key=lambda t: -allr[t[0]]['n_mu'])
     t0 = time.time(); res = {}
     # a worker that dies (e.g. out of memory) raises BrokenProcessPool here instead of hanging
@@ -314,8 +338,9 @@ def main():
         arrs = {}
         for ri in [i for i in sel if allr[i]['group'] == g]:
             parts = [res[(ri, si)] for si in range(args.nseed)]
+            off = np.cumsum([0]+[len(q['c']) for q in parts[:-1]])   # pad-map muon indices refer to the run's arrays
             for k in parts[0]:
-                arrs['%s/%s' % (allr[ri]['name'], k)] = np.concatenate([q[k] for q in parts])
+                arrs['%s/%s' % (allr[ri]['name'], k)] = np.concatenate([(q[k]+o).astype(np.int32) if k == 'br_padmu_idx' else q[k] for q, o in zip(parts, off)])
         np.savez_compressed(out/('cosmic_rates_%s.npz' % g), **arrs, **provenance.npz(pressures=PRESSURES, gaps=GAPS))
     meta = dict(args={k: (str(v) if k == 'outdir' else v) for k, v in vars(args).items()}, inputs=_G['inputs'], runs=[allr[i] for i in sel],
                 top_half=TOP_HALF, sipm_half=SIPM_HALF, bot_half=BOT_HALF, wall_s=time.time()-t0, nproc=args.nproc)

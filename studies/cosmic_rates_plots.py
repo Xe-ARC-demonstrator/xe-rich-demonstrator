@@ -211,7 +211,7 @@ def analyse_run(arg):
     W = weights(p, c); b = beta_of(p, M_MU)
     norms = dict(plane=np.ones(len(c), bool), tel=z[name+'/top']&z[name+'/bot'])
     res = dict(name=name, group=kind, P=run['P'], variant=run['variant'], rayleigh=run['rayleigh'], F=F, n=int(len(c)), nseed=nseed)
-    for origin in ([o for o in run['origins'] if o != 'window'] if kind != 'c4' else ('tile',)):   # window light: no ring rates
+    for origin in ([o for o in run['origins'] if o not in ('window', 'epoxy')] if kind != 'c4' else ('tile',)):   # the muon's own light: no ring rates
         for tag in ('b1', 'br'):
             bb = np.ones(len(c)) if tag == 'b1' else b
             wk = 'b1' if tag == 'b1' else 'guan'; w = W[wk]

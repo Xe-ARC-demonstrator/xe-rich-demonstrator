@@ -175,6 +175,10 @@ class Phase1Layout:
     tile. window (Window or None) puts a window in the gap: with window.gap = 0 of the sensor size,
     directly below the sensor plane, whose top face absorbs like the sensor; with window.gap > 0 a
     pressure window with a slab of window.outer_medium between it and the sensor plane (no gas there).
+    epoxy (Window with gap 0, or None) is the SiPM epoxy window, directly below the sensor plane, of
+    half side epoxy.half (None: the sensor plane's), inside the outer slab of a pressure window or in
+    the gas; it is a slab only in scene('epoxy'), the scene of its own light: for the light of the
+    other media it is part of the sensor (the photodetection efficiency is measured through it).
     """
     mirror: Mirror
     sensor: Sensor
@@ -185,6 +189,7 @@ class Phase1Layout:
     z_sensor_: float | None = None
     tile_scatter: Rayleigh | None = None
     window: Window | None = None
+    epoxy: Window | None = None
 
     @property
     def z_sensor(self):
@@ -207,15 +212,35 @@ class Phase1Layout:
         return self.z_window_top-self.window.thickness
 
     @property
+    def z_epoxy_bottom(self):
+        return self.z_sensor-self.epoxy.thickness
+
+    @property
+    def epoxy_half(self):
+        """Half side of the epoxy slab."""
+        return self.sensor.plane_half if self.epoxy.half is None else self.epoxy.half
+
+    @property
     def tile_index(self):
         """Medium of the tile."""
         return self.tile_medium if self.tile_medium is not None else aerogel_constant(self.tile.n)
 
-    def scene(self):
+    def scene(self, origin=None):
         """tracer.Scene of the layout: gas, tile slab (then window slab and, with window.gap > 0, the outer slab above it, if
-        any), mirror cap and sensor plane."""
+        any), mirror cap and sensor plane. origin = 'epoxy' (the scene of the epoxy light): the epoxy slab last, the outer
+        slab ending at its bottom face."""
+        if origin not in (None, 'epoxy'):
+            raise ValueError('scene(origin): None or \'epoxy\', not %r' % (origin,))
         if self.gap <= 0:
             raise ValueError('the gap between tile and sensor must be positive')
+        ep = self.epoxy
+        if ep is not None:
+            if self.window is not None and self.window.gap == 0:
+                raise ValueError('an epoxy slab and a window without gap are the same SiPM window: give one of them')
+            room = self.window.gap if self.window is not None else self.gap if self.tile is not None else np.inf
+            if ep.gap != 0 or not 0 < ep.thickness < room:
+                raise ValueError('the epoxy (gap 0) must be thinner than the air gap of the pressure window or the gas gap to the tile')
+        ep = ep if origin == 'epoxy' else None
         slabs = ()
         if self.tile is not None:
             h = self.tile.half
@@ -226,7 +251,11 @@ class Phase1Layout:
             h = self.sensor.plane_half if self.window.half is None else self.window.half
             slabs += (Slab((-h, -h, self.z_window_bottom), (h, h, self.z_window_top), self.window.medium),)
             if self.window.gap > 0:
-                slabs += (Slab((-h, -h, self.z_window_top), (h, h, self.z_sensor), self.window.outer_medium),)
+                top = self.z_sensor if ep is None else self.z_epoxy_bottom
+                slabs += (Slab((-h, -h, self.z_window_top), (h, h, top), self.window.outer_medium),)
+        if ep is not None:
+            h = self.epoxy_half
+            slabs += (Slab((-h, -h, self.z_epoxy_bottom), (h, h, self.z_sensor), ep.medium),)
         mirror = SphereMirror((0.0, 0.0, self.mirror.R), self.mirror.R, (0.0, 0.0, 1.0), self.mirror.clear_radius,
                               mirror_reflectivity(self.mirror.reflectivity))
         return Scene(self.gas, slabs, mirror, SensorPlane(self.z_sensor, self.sensor.plane_half))

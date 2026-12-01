@@ -4,8 +4,9 @@
   slope_term=True keeps the slope-term footprint of the legacy beta = 1 toys (sim.footprint_fraction), the default traces
   straight lines.
 - emit_batch, trace_batch: Cherenkov photons of many muons at their own velocity in a Phase1Layout, traced with
-  tracer.trace and summed per muon and origin (gas, tile, window: the layout's window slab, if any; by default every
-  origin the layout contains).
+  tracer.trace and summed per muon and origin (gas, tile, window: the layout's window slab, epoxy: the layout's SiPM
+  epoxy, if any; by default every origin the layout contains). The epoxy light is traced in the scene with the epoxy
+  slab (Phase1Layout.scene('epoxy')), the light of the other media in the scene without it.
 No photodetection efficiency other than the QE weighting (ARC SiPM QE by default, S13361 PDE as an option), mirror
 reflectivity 1 unless layout.Mirror.reflectivity sets one, no absorption. The tile side faces are black: tracer.trace
 ends every photon that reaches a slab side face (reason 'tile sides'), also on its way back from the mirror (a black
@@ -19,11 +20,12 @@ from .cherenkov import qe_arc, qe_band
 from .constants import ALPHA, HBARC_EV_CM, HC, PAD_KMAX
 from .sim import footprint_fraction, footprint_fraction_tracks, track_segments
 
-ORIGINS = ('gas', 'tile', 'window')
+ORIGINS = ('gas', 'tile', 'window', 'epoxy')
 N_ARC = 36                   # azimuth bins of the arc coverage
 MAX_SEGMENTS = 3             # track segments per origin handled by emit_batch
 BOARD_KEYS = ('det_qe_plane', 'det_qe_ring', 'pads', 'pads_all')   # extra trace_batch sums of the board sensor model
 REFL_KEYS = ('refl_qe', 'pads_refl')   # extra trace_batch sums with a board reflectance
+PAD_MAP_KEYS = ('pad_mu', 'pad_mu_scat', 'mupad')   # extra trace_batch outputs with pad_maps=True
 REFL_GENS = 2                # board reflections followed
 REFL_TH_CONE = 0.40          # diffuse sampling split [rad]: every board-to-mirror direction of configurations 1 and 5 lies inside
 REFL_BLOCK = 200000          # incident photons reflected per block (memory)
@@ -63,13 +65,16 @@ def emit_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, resp
     Each photon carries w_ft, the Frank-Tamm photons per muon it stands for (0 below threshold), and qe, the photodetection
     response at its energy (response(E), default the ARC SiPM QE; cherenkov.response gives the options). Returns a dict
     of per-photon arrays p, d, lam, reg (start region), muon, origin (index into ORIGINS), phi (azimuth about the track),
-    w_ft, qe.
+    w_ft, qe. The start region of the epoxy photons is the epoxy slab of Phase1Layout.scene('epoxy').
     Raises ValueError for a track with more than MAX_SEGMENTS segments in one origin.
     """
     E_lo, E_hi = qe_band() if band is None else band
     index = {'gas': layout.gas.n, 'tile': layout.tile_index.n if layout.tile is not None else None,
-             'window': layout.window.medium.n if layout.window is not None else None}
+             'window': layout.window.medium.n if layout.window is not None else None,
+             'epoxy': layout.epoxy.medium.n if layout.epoxy is not None else None}
     region = {'gas': -1, 'tile': 0, 'window': int(layout.tile is not None)}   # slab order of Phase1Layout.scene
+    if layout.epoxy is not None:
+        region['epoxy'] = len(layout.scene('epoxy').slabs)-1
     segs = [track_segments(layout, p, u) for p, u in zip(P0, U)]
     out = []
     for oi, org in enumerate(ORIGINS):
@@ -135,7 +140,7 @@ def board_reflections(scene, rng, p, d, lam, w, spec, diff, gens=REFL_GENS, max_
 
 
 def trace_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, max_reflections=2, response=qe_arc, keep_muon_pad=False,
-                refl=(0.0, 0.0), refl_rng=None):
+                refl=(0.0, 0.0), refl_rng=None, pad_maps=False):
     """Trace the photons of emit_batch and sum them per muon and origin (arrays of shape (M, len(ORIGINS))).
 
     Returns emit_ft, emit_qe (emitted FT and FT x QE photons), det_ft, det_qe (detected on the sensor), det_qe_clean
@@ -158,7 +163,14 @@ def trace_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, max
     detected (response), reflected (refl) and absorbed, so every other output is unchanged, and board_reflections
     re-launches the reflected part with its own generator refl_rng. REFL_KEYS are added: refl_qe (reflected photons
     detected on the active pads, response-weighted) and pads_refl (mean fired pads from the ring-hit photons and the
-    reflected light together: a pad fired by both counts once); both leave out the muon's pad like the ring hits.
+    reflected light together: a pad fired by both counts once); both leave out the muon's pad like the ring hits. The
+    reflected light is traced in Phase1Layout.scene() (no epoxy slab).
+    pad_maps=True (board model only) adds pad_mu and pad_mu_scat (shape (M, len(ORIGINS), board.npads): unscattered and
+    Rayleigh-scattered photons on each active pad, response-weighted, the muon's pad included; their sum over the pads
+    is det_qe; ring photons only, without the board-reflected light) and mupad (M,), the pad
+    crossed by the muon on the sensor plane (-1: none).
+    The photons are traced in one call of tracer.trace per scene: first those of the other origins, then the epoxy
+    photons, with the same generator rng.
     """
     M = len(P0); no = len(ORIGINS); board = layout.sensor.board
     res = {k: np.zeros((M, no)) for k in ('emit_ft', 'emit_qe', 'det_ft', 'det_qe', 'det_qe_clean', 'out_ft', 'mirror_ft', 'arc',
@@ -167,6 +179,12 @@ def trace_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, max
     reflect = board is not None and (refl[0] > 0 or refl[1] > 0)
     if board is not None:
         res['pads_pge'] = np.zeros((M, no, PAD_KMAX+1)); res['pads_pge'][..., 0] = 1
+        sc = (layout.z_sensor-P0[:, 2])/U[:, 2]                # the muon on the sensor plane, its pad (-1: none)
+        mpad = board.pad_index(P0[:, 0]+sc*U[:, 0], P0[:, 1]+sc*U[:, 1])
+    if pad_maps:
+        if board is None:
+            raise ValueError('pad maps need the board sensor model')
+        res.update(pad_mu=np.zeros((M, no, board.npads)), pad_mu_scat=np.zeros((M, no, board.npads)), mupad=mpad)
     if reflect:
         if refl_rng is None:
             raise ValueError('a board reflectance needs its own random generator refl_rng')
@@ -184,7 +202,13 @@ def trace_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, max
     del ph, key                                                 # only the live photons are traced (memory)
     if not live.any():
         return res
-    ends = tracer.trace(layout.scene(), sel['p'], sel['d'], sel['lam'], sel['reg'], None, max_reflections, rng=rng)
+    ep = kl % no == ORIGINS.index('epoxy'); parts = []
+    for m, scene in ((~ep, layout.scene()), (ep, layout.scene('epoxy') if ep.any() else None)):
+        j = np.flatnonzero(m)
+        if len(j):
+            e = tracer.trace(scene, sel['p'][j], sel['d'][j], sel['lam'][j], sel['reg'][j], None, max_reflections, rng=rng)
+            e['i'] = j[e['i']]; parts.append(e)
+    ends = {k: np.concatenate([e[k] for e in parts]) for k in parts[0]} if len(parts) > 1 else parts[0]
     i = ends['i']; w = ends['w']*sel['w_ft'][i]; kk = kl[i]; reason = ends['reason']
     wt = ends['w']/ends['wr'] if 'wr' in ends else ends['w']   # branch weight without the mirror losses (geometry)
     wg = wt*sel['w_ft'][i]
@@ -195,9 +219,10 @@ def trace_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, max
         pad = board.pad_index(ends['p'][:, 0], ends['p'][:, 1])
         res['det_qe_plane'] += np.bincount(kk[det&clean], wq[det&clean], M*no).reshape(M, no)
         act = det&(pad >= 0)                                    # photons on active silicon
-        sc = (layout.z_sensor-P0[:, 2])/U[:, 2]                # the muon on the sensor plane, its pad (-1: none)
-        mpad = board.pad_index(P0[:, 0]+sc*U[:, 0], P0[:, 1]+sc*U[:, 1])
         ring = act if keep_muon_pad else act&(pad != mpad[kk//no])
+        if pad_maps:
+            for name, m in (('pad_mu', act&clean), ('pad_mu_scat', act&~clean)):
+                res[name] += np.bincount(kk[m]*board.npads+pad[m], wq[m], M*no*board.npads).reshape(M, no, board.npads)
         res['det_qe_ring'] += np.bincount(kk[ring&clean], wq[ring&clean], M*no).reshape(M, no)
         for name, m in (('pads_all', ring), ('pads', ring&clean)):
             mean, pge = pad_hits(kk[m], pad[m], wq[m], M*no)
@@ -236,7 +261,7 @@ def trace_batch(layout, rng, P0, U, beta, n_per, origins=ORIGINS, band=None, max
 
 
 def fractions(res, origin):
-    """(fm, fs, fd) per muon for origin ('gas', 'tile' or 'window') from trace_batch output; 0 where nothing was emitted."""
+    """(fm, fs, fd) per muon for origin (a name in ORIGINS) from trace_batch output; 0 where nothing was emitted."""
     o = ORIGINS.index(origin)
     e = res['emit_ft'][:, o]; d = res['det_ft'][:, o]; out = res['out_ft'][:, o]; mi = res['mirror_ft'][:, o]
     with np.errstate(invalid='ignore', divide='ignore'):

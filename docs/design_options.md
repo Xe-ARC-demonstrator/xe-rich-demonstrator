@@ -167,7 +167,7 @@ Diameter, f, coating and price are *[datasheet]* or vendor quotes; the comments 
 
 **Pixel pitch.** Pixel term per photon, (pitch/√12)/f at f = 203 mm: 3.2 mm (the board) 4.5 mrad, dominant; 0.8 mm (as in the ARC simulation) 1.1 mrad; 0.5 mm 0.7 mrad.
 
-**Pressure window (planned).** The SiPM board sits in a dry-air box outside the Xe and looks through a fused-silica window. Model (`cosmic_rates.py --pwindow-t T`, README): window 80 × 80 mm, thickness T, uncoated, index from the Sellmeier fit of Malitson (Sources); 1 mm of Xe between tile and window, 1 mm of dry air between window and SiPM; the SiPM refocused to f + T (1 − 1/n); no board reflection. The muon's own Cherenkov light in the window is a separate run. Implemented for configurations 1 and 5; the input card and the tables above are without the window.
+**Pressure window (planned).** The SiPM board sits in a dry-air box outside the Xe and looks through a fused-silica window. Model (`cosmic_rates.py --pwindow-t T`, README): window 80 × 80 mm, thickness T, uncoated, index from the Sellmeier fit of Malitson (Sources); 1 mm of Xe between tile and window, 1 mm of dry air between window and SiPM; the SiPM refocused to f + T (1 − 1/n); no board reflection. The muon's own Cherenkov light in the window and in the SiPM epoxy (n = 1.55, 0.1 mm) is a separate run, with the window and the epoxy as separate origins; the epoxy is a slab only for its own light (the PDE is measured through it). Implemented for configurations 1 and 5; the input card and the tables above are without the window.
 
 ---
 
