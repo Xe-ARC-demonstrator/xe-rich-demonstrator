@@ -305,7 +305,7 @@ def main():
                         'refocused; only with --groups within %s; default 0 (none)' % (PWINDOW_GAP, ' '.join(PWINDOW_GROUPS)))
     p.add_argument('--epoxy-light', action='store_true',
                    help="add the runs of the muon's own light in the SiPM epoxy without a pressure window (implied by --pwindow-t); "
-                        'only with --groups within %s' % ' '.join(PWINDOW_GROUPS))
+                        'only with --groups within %s and a selection that contains at least one of its runs (configuration 5)' % ' '.join(PWINDOW_GROUPS))
     p.add_argument('--pad-maps', action='store_true',
                    help='store the expected photons per pad of the telescope muons (board sensor, real beta, per origin; 1 kB per muon, origin and map)')
     p.add_argument('--spectrum', choices=muons.SPECTRUM_MODELS, default=muons.SPECTRUM_DEFAULT,
@@ -321,6 +321,8 @@ def main():
     sel = [i for i, r in enumerate(allr) if (args.groups is None or r['group'] in args.groups) and (args.only is None or re.search(args.only, r['name']))]
     if not sel:
         p.error('no run matches --groups / --only')
+    if args.epoxy_light and not any('epoxy' in allr[i].get('origins', ()) for i in sel):
+        p.error('--epoxy-light: the selection contains no epoxy-light run (c5_<gas>_plain_win, configuration 5)')
     if args.pwindow_t > 0:
         _G['window'] = Window(thickness=args.pwindow_t, gap=PWINDOW_GAP, half=PWINDOW_HALF, glass=fused_silica(), outer=air())
     _G.update(runs=allr, seed=args.seed, nseed=args.nseed, ngas=int(round(0.4*args.nphot)), ntile=args.nphot,

@@ -145,15 +145,17 @@ def test_pad_maps():
 
 def test_driver_epoxy_runs_and_refusals(tmp_path, monkeypatch):
     """cosmic_rates.py: the _win runs emit window and epoxy light with --pwindow-t, epoxy light alone with --epoxy-light; only
-    their layouts have the epoxy; --epoxy-light refused outside c1, c5."""
+    their layouts have the epoxy; --epoxy-light refused outside c1, c5 and without an epoxy-light run in the selection."""
     cr = load_driver('cosmic_rates')
     cr._G.update(inputs=cli.preset('baseline-board'))
     assert {r['name']: r for r in cr.runs(0.01, window=True)}['c5_xe2_plain_win']['origins'] == ('window', 'epoxy')
     ep = {r['name']: r for r in cr.runs(0.01, epoxy=True)}
     assert ep['c5_xe2_plain_win']['origins'] == ('epoxy',) and 'c5_xe2_plain_win' not in {r['name'] for r in cr.runs(0.01)}
     assert cr.layout_of(ep['c5_xe2_plain_win']).epoxy == Window() and cr.layout_of(ep['c5_xe2_plain_geo']).epoxy is None
-    for argv in (['--epoxy-light'], ['--epoxy-light', '--groups', 'c5', 'c23'], ['--epoxy-light', '--groups', 'c4']):
-        monkeypatch.setattr(sys, 'argv', ['cosmic_rates.py', '--outdir', str(tmp_path)]+argv)
+    for argv in (['--epoxy-light'], ['--epoxy-light', '--groups', 'c5', 'c23'], ['--epoxy-light', '--groups', 'c4'],
+                 ['--epoxy-light', '--groups', 'c1'], ['--epoxy-light', '--groups', 'c5', '--only', 'plain_ray$']):
+        monkeypatch.setattr(sys, 'argv', ['cosmic_rates.py', '--outdir', str(tmp_path), '--nmu-scale', '0.001', '--nseed', '1',
+                                          '--nproc', '1']+argv)   # tiny, should a refusal regress
         with pytest.raises(SystemExit):
             cr.main()
 
