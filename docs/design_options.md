@@ -130,7 +130,7 @@ Diameter, f, coating and price are *[datasheet]* or vendor quotes; the comments 
 ---
 
 ## 4. Photodetector
-**Hardware.** The ARC prototype board *[literature]*: 2" × 2", four Hamamatsu SiPM arrays of 8 × 8 SiPMs (pads of 3 × 3 mm² at 3.2 mm pitch, 256 channels).
+**Hardware.** The ARC prototype board (DRD4 collaboration, work package 3, task 3.3; Cardinale, slide 8) *[literature]*: 2" × 2", four Hamamatsu SiPM arrays of 8 × 8 SiPMs (pads of 3 × 3 mm² at 3.2 mm pitch, 256 channels).
 - Geometry *[datasheet outline; abutting packages assumed]*: packages of 25.8 mm, footprint 51.6 mm; pads 0.2 mm from the package edge, spanning 51.2 mm (= 16 × 3.2 mm, the scripts' grid); pad pitch 3.4 mm across the package seams; active fraction 0.879 inside ±25.6 mm, 0.865 of the footprint.
 - Part number: S13361-3050NE-08, given for the first baseboard version (Cardinale, slide 10); to be confirmed for the ceramic board's arrays.
 - Window *[datasheet, to be confirmed for the board's arrays]*: epoxy, n = 1.55, resin thickness 0.1 ± 0.05 mm.
@@ -307,7 +307,8 @@ Aerogel-angle measurement (configurations 2–4):
   - [ARC_geo_o1_v01.cpp](https://github.com/key4hep/k4geo/blob/main/detector/PID/ARC_geo_o1_v01.cpp)
   - [Pezzulo et al., JINST 21 C06015 (2026)](https://ora.ox.ac.uk/objects/uuid:db2688d0-abe4-47e5-b1b2-c48f67c455b8/files/rqr46r3422)
   - [ARC at RICH2025](https://indico.gsi.de/event/20387/contributions/90364/attachments/51775/78884/RICH2025-ARC-Pezzulo.pdf)
-  - [R. Cardinale, SiPM housing with active cooling, RICH2025](https://indico.gsi.de/event/20387/contributions/90422/attachments/51826/79107/RICH2025_RCardinale.pdf) (slides 10–12, 18: baseboards v1 and v2)
+  - [DRD4 proposal, CERN-DRDC-2024-001](https://cds.cern.ch/record/2884872) (R&D collaboration on photon detectors and particle identification)
+  - [R. Cardinale, SiPM housing with active cooling, RICH2025](https://indico.gsi.de/event/20387/contributions/90422/attachments/51826/79107/RICH2025_RCardinale.pdf) (slides 8, 10–12, 18: DRD4 task, baseboards v1 and v2)
 - SiPM:
   - [ePIC dRICH photodetector unit, NIM A (2024)](https://iris.unito.it/retrieve/handle/2318/2012671/1373309/1-s2.0-S0168900224005953-main.pdf)
   - [Hamamatsu S13361-3050 series datasheet, KAPD1054E07](https://www.hamamatsu.com/content/dam/hamamatsu-photonics/sites/documents/99_SALES_LIBRARY/ssd/s13361-3050_series_kapd1054e.pdf)

@@ -12,7 +12,7 @@ Reference pressure: Xe 2 bar (`constants.P_REF`), the default of the single-pres
 |---|---|
 | configuration 1–5 | the five set-ups (design record §7): **1** gas ring imaged by the f = 203 mm mirror; **2 / 3** aerogel ring imaged by a short-focal-length mirror, in air / in Xe; **4** aerogel ring by proximity focusing (no mirror), in air and in Xe; **5** = 1 plus the aerogel tile 1 mm in front of the SiPM |
 | tile | the 5 × 5 × 1 cm aerogel tile, n = 1.03 at 400 nm |
-| board | the ARC prototype SiPM board: four Hamamatsu S13361 arrays of 8 × 8 SiPMs (design record §4) |
+| board | the ARC prototype SiPM board (task 3.3 of the DRD4 R&D collaboration): four Hamamatsu S13361 arrays of 8 × 8 SiPMs (design record §4) |
 | pad, pixel | pad: one 3 × 3 mm SiPM of the board; pixel: a generic readout cell of a given pitch |
 | FT | Frank–Tamm: emitted photon count or spectrum, no detection efficiency |
 | FT×QE, FT×PDE, FT×response | FT weighted with the ARC simulation SiPM QE (`arc_qe`), with the S13361 photon-detection efficiency (`s13361`), or with whichever `--response` selects |
@@ -88,6 +88,7 @@ pip install --only-binary :all: pythia8mc   # only for studies/gen_pk.py; prebui
 | `tests/` | unit tests and the regression check against `legacy/` |
 | `legacy/` | the original standalone scripts, for reference and the regression check; they write to the current directory |
 | `scripts/investigations/` | one-off scripts behind numbers in the design record |
+| `scripts/talk_figures/` | set-up sketches, model plots, ring rates, the short-focus mirror comparison and the tile's effect on the board hits, as shown in a status talk in October 2026 (its README maps figures to scripts and inputs) |
 
 | Module | Content |
 |---|---|
