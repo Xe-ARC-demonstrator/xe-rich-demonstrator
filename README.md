@@ -22,6 +22,9 @@ Reference pressure: Xe 2 bar (`constants.P_REF`), the default of the single-pres
 | telescope | the two trigger counters of design record §5 |
 | pore-vac, pore-air | tile index with gas in the pores: 1.03 + φ (n_gas − 1) (`media.aerogel_index`) or 1.03 + φ (n_gas − n_air) (`media.aerogel_index_air`), φ = porosity (design record §6.3) |
 
+## Status
+The validated baseline is the tag `sim-freeze-20261015`: board in the Xe, Xe 2 bar, the input card of the design record at that tag. At the defaults the code still reproduces it: since the tag the golden outputs (Tests) changed only in their recorded arguments. The planned set-up, with the board outside the Xe behind a fused-silica pressure window, is an option of `cosmic_rates.py` for configurations 1 and 5: `--pwindow-t T` (window thickness [mm]); in configuration 5 it also adds runs of the muon's own light in the window and in the SiPM epoxy. `--epoxy-light` adds the epoxy light alone, without a window. Open items: design record §8.
+
 ## Model assumptions
 ### All models
 - Pressure: single-pressure drivers take `--pressure` [bar abs] (default `P_REF`). The regression check against `legacy/` passes 3 bar, the pressure of the legacy scripts.
@@ -73,8 +76,9 @@ Detector-input options (`cli.detector_inputs`; recorded in every output, see Pro
 - Not modelled: absorption, Rayleigh scattering in the gas, mirror reflectivity below 1, SiPM reflection (perfect absorber), fill factor, QE angle dependence, pixelisation. Photons reaching a tile side face are absorbed.
 
 ## Setup
+Python ≥ 3.10 (on EL9, e.g. AlmaLinux 9, the system `python3` is 3.9). Create the environment on the machine that runs it: a venv points to the interpreter it was created with.
 ```
-python3 -m venv .venv && source .venv/bin/activate
+python3.11 -m venv .venv && source .venv/bin/activate   # any Python >= 3.10
 pip install -e .                             # the xerich package: numpy >= 2, matplotlib
 pip install pytest                           # tests
 pip install --only-binary :all: pythia8mc   # only for studies/gen_pk.py; prebuilt wheels exist for Python 3.11 and 3.12
@@ -178,7 +182,14 @@ Reads `cosmic_rates_<group>.npz` and `cosmic_rates_meta.json` (response, aerogel
 - `pytest`: unit tests (optics, Xe and aerogel index models, Fresnel and polarisation, Rayleigh scattering, tracer closure and weight conservation, the muon's window light), a quick legacy-vs-driver comparison and the golden outputs. The check of the embedded ARC tables parses `materials_arc_o1_v01.xml` under `$XERICH_K4GEO` (a key4hep/k4geo checkout or an installed `share/k4geo`); skipped when unset.
 - `XERICH_BASELINE=A XERICH_NEW=B pytest tests/test_regression.py`: compares two existing output directories A and B with the regression comparison (skipped unless both variables are set).
 - `XERICH_FULL_REGRESSION=1 pytest`: reruns every legacy script and driver with the legacy settings (3 bar, `--gas-yield 33.5`, the legacy angle) and requires identical printed output and npz arrays (provenance key ignored); `python tests/regression.py --help` gives the steps by hand.
-- Golden outputs (`tests/test_golden.py`, about 4 min with 4 workers): small fixed-seed runs of the defaults and of `--preset published` (`cosmic_rates.py --groups c1 c5 c4` and `cosmic_rates_plots.py`; configuration 1 with more muons per task than one chunk; stdout of `raytrace.py`, `cosmic_acc.py`, `toy_prox.py`) must reproduce `tests/golden_reference_<cpu>.json` bit for bit (sha256 of every npz array per run and field; summary, rates and board tables and stdout verbatim); a failure names what moved. `<cpu>` (`avx512`, `avx2`, ...) is the numpy CPU-feature type, since float results differ in the last bit between types; without a reference for the current type the digests are skipped and every number is compared at relative tolerance 1e-10. `python tests/golden.py regen` rewrites the reference of the current type; regenerate only with a change of the input card (design record §4), never to absorb a code change.
+- Golden outputs (`tests/test_golden.py`, about 4 min with 4 workers): small fixed-seed runs of the defaults and of `--preset published` (`cosmic_rates.py --groups c1 c5 c4` and `cosmic_rates_plots.py`; configuration 1 with more muons per task than one chunk; stdout of `raytrace.py`, `cosmic_acc.py`, `toy_prox.py`) must reproduce `tests/golden_reference_<cpu>.json` bit for bit (sha256 of every npz array per run and field; summary, rates and board tables and stdout verbatim); a failure names what moved. `<cpu>` (`avx512`, `avx2`, ...) is the numpy CPU-feature type, since float results differ in the last bit between types; without a reference for the current type the digests are skipped and every number is compared at relative tolerance 1e-10. `python tests/golden.py regen` rewrites the reference of the current type; regenerate only with a change of the input card (design record §4) or a new driver option, never to absorb a code change.
 
 ## Provenance
 Every npz and JSON (key `provenance`), markdown table (first line, HTML comment), text log (first line) and PNG (metadata `Description`) a driver writes carries the git commit and a dirty-tree flag (`unknown` and null outside a checkout), the python and numpy versions, the command line, every argument, the resolved detector inputs and the reference constants (`xerich.provenance`). The csv outputs (`hitmap_onaxis_summary.csv`, `prox_onaxis.csv`, `short_f_onaxis.csv`, `muon_window_cluster.csv`) carry none.
+
+## Contributing
+- Changes go as pull requests to `main` of [Xe-ARC-demonstrator/xe-rich-demonstrator](https://github.com/Xe-ARC-demonstrator/xe-rich-demonstrator), from a fork or a branch, and need one approving review.
+- All tests pass before review, the full regression and the k4geo table check included: `XERICH_FULL_REGRESSION=1 XERICH_K4GEO=<k4geo checkout or share/k4geo> pytest` (see Tests).
+- Golden references: regenerated (`python tests/golden.py regen`, see Tests) in the same pull request as the change that needs it, with the reason in the pull-request description. A new option changes only the recorded arguments and the `meta` digests: copy the same entries into the references of CPU types you cannot run.
+- Driver outputs (npz, JSON, PNG, csv, tables) are not committed, except the golden references in `tests/`; the drivers regenerate them.
+- The README and the design record change together with the code they describe; every constant has one named source.
